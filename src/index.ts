@@ -8,6 +8,14 @@ import { RedisFeedCache } from "./cache/feed-cache.js";
 import { logger } from "./logger.js";
 
 const port = Number(process.env.PORT ?? 3002);
+
+// fail closed, same philosophy as every other service's INTERNAL_SERVICE_TOKEN check -- an
+// unset token would otherwise mean the new /internal/log-level route silently accepts anything
+if (!process.env.INTERNAL_SERVICE_TOKEN) {
+  logger.fatal("INTERNAL_SERVICE_TOKEN is not set, refusing to start");
+  process.exit(1);
+}
+
 const dbPool = buildDbPool();
 
 function buildRedisClient(): Redis {
@@ -25,6 +33,7 @@ runMigrations(dbPool)
       new PostgresDoubtRepository(dbPool),
       new HttpMatchingClient(),
       new RedisFeedCache(buildRedisClient()),
+      process.env.INTERNAL_SERVICE_TOKEN,
     );
     return app.listen({ port, host: "0.0.0.0" }).then(() => app.log.info({ port }, "doubt-service listening"));
   })
