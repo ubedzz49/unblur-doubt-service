@@ -159,6 +159,17 @@ export function buildApp(
     return reply.send(doubts);
   });
 
+  // admin dashboard: every doubt platform-wide, optionally filtered by status -- distinct
+  // from the author-scoped /doubts above and the expertise-matched /feed below.
+  app.get<{ Querystring: { status?: DoubtStatus } }>("/admin/doubts", async (request, reply) => {
+    const role = request.headers["x-user-role"];
+    if (role !== "admin" && role !== "superadmin") {
+      return reply.code(403).send({ error: "admin access required" });
+    }
+    const doubts = await doubtRepository.listAll(request.query.status);
+    return reply.send(doubts);
+  });
+
   app.get<{ Querystring: FeedQuery }>("/feed", async (request, reply) => {
     const { expertiseLevelIds, topic } = request.query;
     if (!expertiseLevelIds) {
