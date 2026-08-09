@@ -35,6 +35,9 @@ export interface DoubtRepository {
   // doubts that have any of the given expertise levels tagged, for the given status, newest
   // first, optionally narrowed by topic/createdAfter filters
   listByLevels(expertiseLevelIds: string[], status: DoubtStatus, filters?: FeedFilters): Promise<Doubt[]>;
+  // admin-only: every doubt platform-wide, newest first, optionally filtered by status --
+  // distinct from listByLevels (which is scoped to a resolver's own matching feed).
+  listAll(status?: DoubtStatus): Promise<Doubt[]>;
 }
 
 function matchesFilters(doubt: Doubt, filters: FeedFilters | undefined): boolean {
@@ -103,6 +106,12 @@ export class InMemoryDoubtRepository implements DoubtRepository {
       .filter(
         (d) => d.status === status && d.expertiseLevelIds.some((id) => levelSet.has(id)) && matchesFilters(d, filters),
       )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async listAll(status?: DoubtStatus): Promise<Doubt[]> {
+    return Array.from(this.rows.values())
+      .filter((d) => !status || d.status === status)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 }
