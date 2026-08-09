@@ -144,4 +144,12 @@ export class PostgresDoubtRepository implements DoubtRepository {
     const levelIdsByDoubt = await this.fetchLevelIdsForMany(this.pool, result.rows.map((r) => r.id));
     return result.rows.map((row) => toDoubt(row, levelIdsByDoubt.get(row.id) ?? []));
   }
+
+  async listAll(status?: DoubtStatus): Promise<Doubt[]> {
+    const result = status
+      ? await this.pool.query<DoubtRow>(`SELECT * FROM doubts WHERE status = $1 ORDER BY created_at DESC`, [status])
+      : await this.pool.query<DoubtRow>(`SELECT * FROM doubts ORDER BY created_at DESC`);
+    const levelIdsByDoubt = await this.fetchLevelIdsForMany(this.pool, result.rows.map((r) => r.id));
+    return result.rows.map((row) => toDoubt(row, levelIdsByDoubt.get(row.id) ?? []));
+  }
 }
