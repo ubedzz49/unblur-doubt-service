@@ -113,12 +113,32 @@ describe("GET /doubts/:id", () => {
 });
 
 describe("PATCH /doubts/:id/status", () => {
-  it("moves open -> resolved and sets resolvedAt", async () => {
-    const app = buildApp();
+  const TOKEN = "test-internal-token";
+  const authHeaders = { "x-internal-service-token": TOKEN };
+
+  it("401s without a valid internal service token -- this route is only ever called by Resolution Service", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
     const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
     const id = created.json().id;
 
-    const res = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, payload: { status: "resolved" } });
+    const noToken = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, payload: { status: "resolved" } });
+    expect(noToken.statusCode).toBe(401);
+
+    const wrongToken = await app.inject({
+      method: "PATCH",
+      url: `/doubts/${id}/status`,
+      headers: { "x-internal-service-token": "wrong" },
+      payload: { status: "resolved" },
+    });
+    expect(wrongToken.statusCode).toBe(401);
+  });
+
+  it("moves open -> resolved and sets resolvedAt", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
+    const id = created.json().id;
+
+    const res = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, headers: authHeaders, payload: { status: "resolved" } });
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.status).toBe("resolved");
@@ -126,32 +146,73 @@ describe("PATCH /doubts/:id/status", () => {
   });
 
   it("moves open -> closed", async () => {
-    const app = buildApp();
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
     const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
     const id = created.json().id;
 
-    const res = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, payload: { status: "closed" } });
+    const res = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, headers: authHeaders, payload: { status: "closed" } });
     expect(res.statusCode).toBe(200);
     expect(res.json().status).toBe("closed");
   });
 
   it("409s on a transition from an already-resolved doubt", async () => {
-    const app = buildApp();
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
     const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
     const id = created.json().id;
 
-    await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, payload: { status: "resolved" } });
-    const res = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, payload: { status: "closed" } });
+    await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, headers: authHeaders, payload: { status: "resolved" } });
+    const res = await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, headers: authHeaders, payload: { status: "closed" } });
     expect(res.statusCode).toBe(409);
   });
 
   it("404s for an unknown id", async () => {
-    const app = buildApp();
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
     const res = await app.inject({
       method: "PATCH",
       url: "/doubts/does-not-exist/status",
+      headers: authHeaders,
       payload: { status: "resolved" },
     });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe("POST /doubts/:id/reopen", () => {
+  const TOKEN = "test-internal-token";
+  const authHeaders = { "x-internal-service-token": TOKEN };
+
+  it("401s without a valid internal service token", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
+    const id = created.json().id;
+    const res = await app.inject({ method: "POST", url: `/doubts/${id}/reopen` });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("reopens a closed doubt", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
+    const id = created.json().id;
+    await app.inject({ method: "PATCH", url: `/doubts/${id}/status`, headers: authHeaders, payload: { status: "closed" } });
+
+    const res = await app.inject({ method: "POST", url: `/doubts/${id}/reopen`, headers: authHeaders });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe("open");
+  });
+
+  it("is a no-op (still 200) when the doubt is already open", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    const created = await app.inject({ method: "POST", url: "/doubts", payload: validBody });
+    const id = created.json().id;
+
+    const res = await app.inject({ method: "POST", url: `/doubts/${id}/reopen`, headers: authHeaders });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe("open");
+  });
+
+  it("404s for an unknown id", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    const res = await app.inject({ method: "POST", url: "/doubts/does-not-exist/reopen", headers: authHeaders });
     expect(res.statusCode).toBe(404);
   });
 });
