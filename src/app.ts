@@ -129,7 +129,22 @@ export function buildApp(
     return reply.send(doubt);
   });
 
+  // Gated on the internal service token, not the end-user identity header -- this is only ever
+  // called by Resolution Service (closing a doubt once its resolution request is accepted), it
+  // was never meant to be reachable directly, and previously had no auth check at all.
+  function requireInternalToken(request: FastifyRequest, reply: FastifyReply): boolean {
+    const token = request.headers["x-internal-service-token"];
+    if (!token || token !== internalServiceToken) {
+      request.log.warn("rejected internal request with missing/invalid service token");
+      reply.code(401).send({ error: "invalid internal service token" });
+      return false;
+    }
+    return true;
+  }
+
   app.patch<{ Params: { id: string }; Body: UpdateStatusBody }>("/doubts/:id/status", async (request, reply) => {
+    if (!requireInternalToken(request, reply)) return;
+
     const { status } = request.body ?? {};
     if (status !== "resolved" && status !== "closed") {
       return reply.code(400).send({ error: "status must be 'resolved' or 'closed'" });
@@ -147,6 +162,27 @@ export function buildApp(
 
     const updated = await doubtRepository.updateStatus(request.params.id, status);
     request.log.info({ doubtId: request.params.id, status }, "doubt status updated");
+    return reply.send(updated);
+  });
+
+  // Compensating action for Resolution Service's accept flow: if accepting a request closes the
+  // doubt but a downstream step (payment collection, meeting room creation) then fails, the doubt
+  // must go back to 'open' so the poster can see and retry it, instead of it looking permanently
+  // closed with no way forward. Idempotent -- reopening an already-open doubt is a no-op, not an
+  // error, since the caller may retry this compensation after a partial failure of its own.
+  app.post<{ Params: { id: string } }>("/doubts/:id/reopen", async (request, reply) => {
+    if (!requireInternalToken(request, reply)) return;
+
+    const existing = await doubtRepository.getById(request.params.id);
+    if (!existing) {
+      return reply.code(404).send({ error: "doubt not found" });
+    }
+    if (existing.status === "open") {
+      return reply.send(existing);
+    }
+
+    const updated = await doubtRepository.updateStatus(request.params.id, "open");
+    request.log.info({ doubtId: request.params.id }, "doubt reopened after failed acceptance");
     return reply.send(updated);
   });
 
