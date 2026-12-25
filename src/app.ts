@@ -121,6 +121,16 @@ export function buildApp(
     return reply.code(201).send(doubt);
   });
 
+  // titles for many doubts in one call (the parent view's session list); internal only
+  app.post<{ Body: { ids?: unknown } }>("/internal/doubts/titles", async (request, reply) => {
+    const ids = request.body?.ids;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!Array.isArray(ids) || ids.length > 100 || !ids.every((id) => typeof id === "string" && uuid.test(id))) {
+      return reply.code(400).send({ error: "ids must be an array of up to 100 doubt ids" });
+    }
+    return { doubts: await doubtRepository.titlesByIds([...new Set(ids as string[])]) };
+  });
+
   app.get<{ Params: { id: string } }>("/doubts/:id", async (request, reply) => {
     const doubt = await doubtRepository.getById(request.params.id);
     if (!doubt) {
