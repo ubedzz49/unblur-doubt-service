@@ -561,3 +561,27 @@ describe("log level management", () => {
     expect(res.statusCode).toBe(400);
   });
 });
+
+describe("POST /internal/doubts/titles", () => {
+  const TOKEN = "test-internal-token";
+  const headers = { "x-internal-service-token": TOKEN };
+
+  it("returns titles for known ids and skips unknown ones", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    const id = (await app.inject({ method: "POST", url: "/doubts", payload: validBody })).json().id;
+    const res = await app.inject({
+      method: "POST",
+      url: "/internal/doubts/titles",
+      headers,
+      payload: { ids: [id, id, "99999999-9999-9999-9999-999999999999"] },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ doubts: [{ id, title: validBody.title }] });
+  });
+
+  it("rejects bad input and calls without the internal token", async () => {
+    const app = buildApp(new InMemoryDoubtRepository(), new FakeMatchingClient(), new InMemoryFeedCache(), TOKEN);
+    expect((await app.inject({ method: "POST", url: "/internal/doubts/titles", headers, payload: { ids: ["x"] } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/internal/doubts/titles", payload: { ids: [] } })).statusCode).toBe(401);
+  });
+});
