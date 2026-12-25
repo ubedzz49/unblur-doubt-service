@@ -38,6 +38,8 @@ export interface DoubtRepository {
   // admin-only: every doubt platform-wide, newest first, optionally filtered by status --
   // distinct from listByLevels (which is scoped to a resolver's own matching feed).
   listAll(status?: DoubtStatus): Promise<Doubt[]>;
+  // id and title only, for many doubts in one query (lists elsewhere that show doubt titles)
+  titlesByIds(ids: string[]): Promise<{ id: string; title: string }[]>;
 }
 
 function matchesFilters(doubt: Doubt, filters: FeedFilters | undefined): boolean {
@@ -79,6 +81,13 @@ export class InMemoryDoubtRepository implements DoubtRepository {
 
   async getById(id: string): Promise<Doubt | null> {
     return this.rows.get(id) ?? null;
+  }
+
+  async titlesByIds(ids: string[]): Promise<{ id: string; title: string }[]> {
+    return ids.flatMap((id) => {
+      const d = this.rows.get(id);
+      return d ? [{ id: d.id, title: d.title }] : [];
+    });
   }
 
   async updateStatus(id: string, status: DoubtStatus): Promise<Doubt | null> {
