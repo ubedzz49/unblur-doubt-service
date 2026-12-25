@@ -90,6 +90,12 @@ export class PostgresDoubtRepository implements DoubtRepository {
     return toDoubt(result.rows[0], levelIds);
   }
 
+  async titlesByIds(ids: string[]): Promise<{ id: string; title: string }[]> {
+    if (ids.length === 0) return [];
+    const result = await this.pool.query<{ id: string; title: string }>(`SELECT id, title FROM doubts WHERE id = ANY($1::uuid[])`, [ids]);
+    return result.rows;
+  }
+
   async updateStatus(id: string, status: DoubtStatus): Promise<Doubt | null> {
     const result = await this.pool.query<DoubtRow>(
       `UPDATE doubts
